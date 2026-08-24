@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Redirection… — IT-Spirit</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: #f0f4f8; color: #212529;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 100vh; text-align: center;
+  }
+  .box {
+    background: #fff; border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+    padding: 40px 48px; max-width: 420px;
+  }
+  .logo { font-size: 22px; font-weight: 700; color: #003d82; margin-bottom: 20px; }
+  .spinner {
+    width: 34px; height: 34px; margin: 0 auto 18px;
+    border: 3px solid #e9ecef; border-top-color: #0056b3;
+    border-radius: 50%; animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .msg { font-size: 15px; color: #495057; }
+  .sub { font-size: 12px; color: #adb5bd; margin-top: 10px; }
+  a { color: #0056b3; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="logo">🚀 IT-Spirit</div>
+    <div class="spinner"></div>
+    <div class="msg">Redirection en cours…</div>
+    <div class="sub" id="fallback"></div>
+  </div>
+
+<!-- Configuration (token GitHub) -->
+<script src="config.js"></script>
+<script>
+/* ============================================================
+   TRACK.HTML — Page de redirection avec tracking
+   ------------------------------------------------------------
+   Fonctionnement :
+   1. Lit l'URL de destination (paramètre `to`) et les paramètres
+      UTM depuis la query string.
+   2. Si un token GitHub valide est configuré (config.js), envoie
+      un événement en créant une Issue GitHub (base de données
+      légère d'événements). Cet appel est NON BLOQUANT.
+   3. Redirige vers la destination finale au plus tard après
+      300 ms, que l'appel API ait réussi ou non.
+   ============================================================ */
+
+(function () {
+  'use strict';
+
+  // --- 1. Lecture des paramètres de l'URL --------------------
+  var params = new URLSearchParams(window.location.search);
+
+  // URL de destination finale (obligatoire)
+  var to = params.get('to') || '';
+
+  // Type d'événement : 'click' (défaut) ou 'lead' (formulaire soumis)
+  var eventType = (params.get('event') || 'click').toLowerCase();
+  if (eventType !== 'lead') eventType = 'click';
+
+  // Paramètres UTM
+  var utm = {
+    utm_source:   params.get('utm_source')   || '',
+    utm_medium:   params.get('utm_medium')   || '',
+    utm_campaign: params.get('utm_campaign') || '',
+    utm_term:     params.get('utm_term')     || '',
+    utm_content:  params.get('utm_content')  || ''
+  };
+
+  // --- 2. Préparation de la redirection ----------------------
+  // On sécurise la redirection : uniquement http(s), sinon fallback.
+  function safeRedirectUrl(url) {
+    if (!url) return '';
+    try {
+      var u = new URL(url, window.location.href);
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+    } catch (e) { /* URL invalide */ }
+    return '';
+  }
+  var destination = safeRedirectUrl(to);
+
+  var redirected = false;
+  function doRedirect() {
+    if (redirected) return;
+    redirected = true;
+    if (destination) {
+      window.location.replace(destination);
+    } else {
+      // Pas de destination valide : on affiche un message.
+      document.querySelector('.msg').textContent = 'Aucune destination valide fournie.';
+      document.querySelector('.spinner').style.display = 'none';
+      var fb = document.getElementById('fallback');
+      fb.innerHTML = 'Retour au <a href="index.html">tableau de bord</a>.';
+    }
+  }
+
+  // Filet de sécurité : redirection au plus tard après 300 ms,
+  // même si l'appel à l'API GitHub n'a pas répondu.
+  var redirectTimer = setTimeout(doRedirect, 300);
+
+  // --- 3. Envoi de l'événement de tracking (non bloquant) ----
+  function trackEvent() {
+    var cfg = window.UTM_CONFIG || {};
+    var token = cfg.GITHUB_TOKEN;
+
+    // Si le token n'est pas configuré, on ne tente pas d'appel.
+    if (!token || token === 'VOTRE_TOKEN_ICI' || token === 'GITHUB_TOKEN_PLACEHOLDER') {
+      return;
+    }
+
+    var today = new Date().toISOString().split('T')[0];
+    var labelUpper = eventType === 'lead' ? '[LEAD]' : '[CLICK]';
+    var title = labelUpper + ' ' + (utm.utm_campaign || 'direct') + ' - ' + today;
+
+    // Corps de l'issue : JSON complet de l'événement.
+    var payload = {
+      event: eventType,
+      to: destination || to,
+      utm_source: utm.utm_source,
+      utm_medium: utm.utm_medium,
+      utm_campaign: utm.utm_campaign,
+      utm_term: utm.utm_term,
+      utm_content: utm.utm_content,
+      timestamp: new Date().toISOString(),
+      referrer: document.referrer || '',
+      user_agent: navigator.userAgent || ''
+    };
+    var body = '```json\n' + JSON.stringify(payload, null, 2) + '\n```';
+
+    // Labels : 'tracking' (pour l'agrégation), le type d'événement,
+    // et la source UTM.
+    var labels = ['tracking', eventType, utm.utm_source || 'unknown'];
+
+    var apiUrl = 'https://api.github.com/repos/' + cfg.REPO_OWNER + '/' + cfg.REPO_NAME + '/issues';
+
+    // Appel non bloquant : on ne fait PAS d'await côté flux principal.
+    fetch(apiUrl, {
+      method: 'POST',
+      headers: {
+        'Authorization': 'token ' + token,
+        'Accept': 'application/vnd.github+json',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ title: title, body: body, labels: labels })
+    }).then(function () {
+      // Succès : on redirige tout de suite (sans attendre le timer).
+      clearTimeout(redirectTimer);
+      doRedirect();
+    }).catch(function () {
+      // Échec (réseau, token invalide…) : la redirection se fera
+      // quand même via le timer de secours.
+      clearTimeout(redirectTimer);
+      doRedirect();
+    });
+  }
+
+  // On lance le tracking dès que possible.
+  try { trackEvent(); } catch (e) { /* jamais bloquer la redirection */ }
+})();
+</script>
+</body>
+</html>

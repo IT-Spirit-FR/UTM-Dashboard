@@ -203,6 +203,8 @@
     .grid-2 { grid-template-columns: 1fr; }
   }
 </style>
+<!-- Configuration du tracking (token GitHub) — voir SETUP.md -->
+<script src="config.js"></script>
 </head>
 <body>
 <div id="app">
@@ -231,6 +233,9 @@
     </div>
     <div class="nav-item" onclick="showView('utm-tracker')" id="nav-utm-tracker">
       <span class="nav-icon">📈</span><span>Suivi UTM</span>
+    </div>
+    <div class="nav-item" onclick="showView('analytics')" id="nav-analytics">
+      <span class="nav-icon">📊</span><span>Analytics Tracking</span>
     </div>
     <div class="nav-item" onclick="showView('inscriptions')" id="nav-inscriptions">
       <span class="nav-icon">📥</span><span>Inscriptions</span>
@@ -547,6 +552,18 @@
       <div class="card">
         <div class="card-title">Configuration du lien</div>
 
+        <!-- Toggle : lien standard vs lien trackable (via track.html) -->
+        <div class="form-group">
+          <label class="form-label">Type de lien</label>
+          <div class="tabs" style="margin-bottom:0;">
+            <div class="tab active" id="utm-mode-standard" onclick="setUTMMode('standard')">🔗 Lien standard</div>
+            <div class="tab" id="utm-mode-trackable" onclick="setUTMMode('trackable')">📊 Lien trackable</div>
+          </div>
+          <div class="alert alert-info" id="utm-mode-hint" style="margin-top:10px;font-size:12px;display:none;">
+            Le lien trackable passe par <code>track.html</code> : chaque clic est enregistré (nécessite un token configuré, voir <strong>SETUP.md</strong>) avant redirection vers l'URL finale.
+          </div>
+        </div>
+
         <div class="form-group">
           <label class="form-label">URL de destination *</label>
           <input type="url" class="form-control" id="utm-url" placeholder="https://www.it-spirit.fr/..." oninput="buildUTM()">
@@ -658,6 +675,86 @@
       </table>
     </div>
     <div id="utm-empty" class="table-empty" style="display:none;">Aucun lien UTM sauvegardé. Créez votre premier lien dans le générateur !</div>
+  </div>
+
+  <!-- ==================== ANALYTICS TRACKING ==================== -->
+  <div class="view" id="view-analytics">
+    <div class="page-header">
+      <div class="page-title">📊 Analytics Tracking</div>
+      <div class="page-sub">Clics et leads captés en temps réel via vos liens trackables</div>
+    </div>
+
+    <!-- Message d'onboarding (affiché si pas de données / token) -->
+    <div id="analytics-onboarding" class="alert alert-warning" style="display:none;">
+      <strong>Le tracking n'est pas encore actif.</strong><br>
+      Pour commencer à collecter des clics :
+      <ol style="margin:8px 0 0 18px;line-height:1.8;">
+        <li>Configurez votre token GitHub dans le fichier <code>config.js</code> (voir <strong>SETUP.md</strong>).</li>
+        <li>Générez des <strong>liens trackables</strong> depuis le Générateur UTM et utilisez-les dans vos campagnes.</li>
+        <li>Les statistiques s'affichent ici après l'agrégation (automatique toutes les heures).</li>
+      </ol>
+    </div>
+
+    <!-- KPIs -->
+    <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr)">
+      <div class="kpi-card">
+        <div class="kpi-icon">👆</div>
+        <div class="kpi-label">Total clics trackés</div>
+        <div class="kpi-value" id="an-total-clicks">0</div>
+        <div class="kpi-delta" id="an-clicks-today">— aujourd'hui</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon">🎯</div>
+        <div class="kpi-label">Total leads trackés</div>
+        <div class="kpi-value" id="an-total-leads">0</div>
+        <div class="kpi-delta">via formulaires trackés</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon">📅</div>
+        <div class="kpi-label">Clics aujourd'hui</div>
+        <div class="kpi-value" id="an-today">0</div>
+        <div class="kpi-delta" id="an-vs-yesterday">— vs hier</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon">🕐</div>
+        <div class="kpi-label">Dernière mise à jour</div>
+        <div class="kpi-value" id="an-updated" style="font-size:15px;">—</div>
+        <div class="kpi-delta">agrégation horaire</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">🏆 Top campagnes (clics)</div>
+        <div class="chart-bar-wrap" id="an-chart-campaigns" style="min-height:60px;"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">🌐 Top sources (clics)</div>
+        <div class="chart-bar-wrap" id="an-chart-sources" style="min-height:60px;"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px;">
+      <div class="toolbar" style="margin-bottom:12px;">
+        <div class="card-title" style="margin-bottom:0;">📈 Timeline des 30 derniers jours</div>
+        <button class="btn btn-outline btn-sm" onclick="loadAnalytics(true)">🔄 Rafraîchir</button>
+      </div>
+      <div id="an-timeline" style="display:flex;align-items:flex-end;gap:3px;height:140px;padding-top:10px;"></div>
+      <div style="font-size:11px;color:var(--gray-700);margin-top:8px;text-align:center;">Barres bleues = clics · barres cyan = leads</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">🕒 Derniers événements captés</div>
+      <div class="table-wrap" style="margin-top:10px;">
+        <table>
+          <thead>
+            <tr><th>Type</th><th>Campagne</th><th>Source</th><th>Medium</th><th>Destination</th><th>Date</th></tr>
+          </thead>
+          <tbody id="an-events-tbody"></tbody>
+        </table>
+      </div>
+      <div id="an-events-empty" class="table-empty" style="display:none;">Aucun événement capté pour l'instant.</div>
+    </div>
   </div>
 
   <!-- ==================== SETTINGS ==================== -->
@@ -959,6 +1056,7 @@ function showView(id) {
   if (id === 'leads') renderLeads();
   if (id === 'campaigns') renderCampaigns();
   if (id === 'utm-tracker') renderUTMs();
+  if (id === 'analytics') loadAnalytics();
   if (id === 'inscriptions') refreshInscriptions();
   if (id === 'settings') loadSettingsForm();
 }
@@ -1272,10 +1370,22 @@ function renderCampaigns() {
 // ============================================================
 let selectedTags = [];
 
-function toggleTag(el, val) {
-  el.classList.toggle('selected');
-  if (selectedTags.includes(val)) selectedTags = selectedTags.filter(t => t !== val);
-  else selectedTags.push(val);
+// Mode du générateur : 'standard' (lien direct) ou 'trackable' (via track.html)
+let utmMode = 'standard';
+
+function setUTMMode(mode) {
+  utmMode = mode;
+  document.getElementById('utm-mode-standard').classList.toggle('active', mode === 'standard');
+  document.getElementById('utm-mode-trackable').classList.toggle('active', mode === 'trackable');
+  document.getElementById('utm-mode-hint').style.display = mode === 'trackable' ? 'block' : 'none';
+  buildUTM();
+}
+
+// Renvoie l'URL absolue de track.html (même dossier que index.html).
+// Fonctionne automatiquement sur GitHub Pages comme en local.
+function getTrackBase() {
+  try { return new URL('track.html', window.location.href).href; }
+  catch (e) { return 'https://it-spirit-fr.github.io/UTM-Dashboard/track.html'; }
 }
 
 function buildUTM() {
@@ -1293,7 +1403,18 @@ function buildUTM() {
   if (con) params['utm_content'] = con;
   if (term) params['utm_term'] = term;
   const qs = Object.entries(params).map(([k,v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-  const full = base + (base.includes('?') ? '&' : '?') + qs;
+
+  let full;
+  if (utmMode === 'trackable') {
+    // Lien trackable : track.html?to=<url finale + utm>&<utm à plat>
+    // On met les UTM à la fois dans `to` (pour l'analytics de destination)
+    // et à plat (pour que track.html les lise et les enregistre).
+    const finalUrl = base + (base.includes('?') ? '&' : '?') + qs;
+    full = getTrackBase() + '?to=' + encodeURIComponent(finalUrl) + (qs ? '&' + qs : '');
+  } else {
+    // Lien standard : URL finale directe (comportement d'origine)
+    full = base + (base.includes('?') ? '&' : '?') + qs;
+  }
   document.getElementById('utm-preview').textContent = full;
   return full;
 }
@@ -1368,6 +1489,132 @@ function deleteUTM(id) {
   if (!confirm('Supprimer ce lien UTM ?')) return;
   DB.utms = DB.utms.filter(u => u.id !== id);
   saveLocal(); renderUTMs();
+}
+
+// ============================================================
+// ANALYTICS TRACKING (data/analytics.json)
+// ============================================================
+let ANALYTICS = null;
+
+// Vérifie si un token de tracking est configuré (config.js)
+function isTrackingConfigured() {
+  const cfg = window.UTM_CONFIG || {};
+  const t = cfg.GITHUB_TOKEN;
+  return !!(t && t !== 'VOTRE_TOKEN_ICI' && t !== 'GITHUB_TOKEN_PLACEHOLDER');
+}
+
+async function loadAnalytics(force) {
+  const onboarding = document.getElementById('analytics-onboarding');
+  try {
+    // Cache-buster pour toujours récupérer la dernière version agrégée
+    const url = 'data/analytics.json' + (force ? '?t=' + Date.now() : '');
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw new Error('fichier introuvable');
+    ANALYTICS = await r.json();
+  } catch (e) {
+    ANALYTICS = { clicks: [], leads: [], total_clicks: 0, total_leads: 0, last_updated: null };
+  }
+
+  const data = ANALYTICS || {};
+  const totalClicks = data.total_clicks || 0;
+  const totalLeads = data.total_leads || 0;
+
+  // Onboarding si aucune donnée ET/OU token non configuré
+  onboarding.style.display = (totalClicks === 0 && totalLeads === 0) ? 'block' : 'none';
+
+  // --- KPIs ---
+  document.getElementById('an-total-clicks').textContent = totalClicks;
+  document.getElementById('an-total-leads').textContent = totalLeads;
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  const yStr = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+  const timeline = Array.isArray(data.timeline) ? data.timeline : [];
+  const todayRow = timeline.find(t => t.date === todayStr) || { clicks: 0, leads: 0 };
+  const yRow = timeline.find(t => t.date === yStr) || { clicks: 0, leads: 0 };
+  document.getElementById('an-today').textContent = todayRow.clicks || 0;
+  document.getElementById('an-clicks-today').textContent = (todayRow.clicks || 0) + ' aujourd\'hui';
+  const diff = (todayRow.clicks || 0) - (yRow.clicks || 0);
+  const vsEl = document.getElementById('an-vs-yesterday');
+  vsEl.textContent = (diff >= 0 ? '▲ +' : '▼ ') + diff + ' vs hier';
+  vsEl.style.color = diff >= 0 ? 'var(--success)' : 'var(--danger)';
+
+  document.getElementById('an-updated').textContent = data.last_updated
+    ? new Date(data.last_updated).toLocaleString('fr-FR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })
+    : '—';
+
+  // --- Chart Top campagnes ---
+  renderAnalyticsBars('an-chart-campaigns', data.clicks_by_campaign, '#0056b3');
+  // --- Chart Top sources ---
+  renderAnalyticsBars('an-chart-sources', data.clicks_by_source, '#00a8e8');
+
+  // --- Timeline (barres) ---
+  renderTimeline(timeline);
+
+  // --- Derniers événements ---
+  const events = []
+    .concat((data.clicks || []).map(e => Object.assign({ type: 'click' }, e)))
+    .concat((data.leads || []).map(e => Object.assign({ type: 'lead' }, e)))
+    .sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0))
+    .slice(0, 20);
+
+  const tbody = document.getElementById('an-events-tbody');
+  if (tbody) {
+    tbody.innerHTML = events.map(e => {
+      const badge = e.type === 'lead' ? 'badge-qualified' : 'badge-new';
+      const label = e.type === 'lead' ? '🎯 Lead' : '👆 Clic';
+      const dest = e.to ? esc(e.to.substring(0, 40)) + (e.to.length > 40 ? '…' : '') : '—';
+      const dt = e.timestamp ? new Date(e.timestamp).toLocaleString('fr-FR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '—';
+      return `<tr>
+        <td><span class="badge ${badge}">${label}</span></td>
+        <td style="font-size:12px;">${esc(e.utm_campaign || 'direct')}</td>
+        <td style="font-size:12px;">${esc(e.utm_source || '—')}</td>
+        <td style="font-size:12px;">${esc(e.utm_medium || '—')}</td>
+        <td style="font-size:11px;font-family:monospace;" title="${esc(e.to||'')}">${dest}</td>
+        <td style="font-size:11px;">${dt}</td>
+      </tr>`;
+    }).join('');
+    document.getElementById('an-events-empty').style.display = events.length ? 'none' : 'block';
+  }
+}
+
+// Rendu d'un graphe en barres horizontales pour un objet {clé: nombre}
+function renderAnalyticsBars(elId, obj, color) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  if (!entries.length) {
+    el.innerHTML = '<div style="color:var(--gray-500);font-size:12px;">Pas encore de données.</div>';
+    return;
+  }
+  const max = Math.max(...entries.map(e => e[1]), 1);
+  el.innerHTML = entries.map(([k, v]) =>
+    `<div class="chart-bar-row">
+      <div class="chart-bar-label" title="${esc(k)}">${esc(k.length > 16 ? k.slice(0, 16) + '…' : k)}</div>
+      <div class="chart-bar-track"><div class="chart-bar-fill" style="width:${Math.round(v/max*100)}%;background:${color}"></div></div>
+      <div class="chart-bar-val">${v}</div>
+    </div>`).join('');
+}
+
+// Rendu de la timeline en barres verticales (clics + leads)
+function renderTimeline(timeline) {
+  const el = document.getElementById('an-timeline');
+  if (!el) return;
+  if (!timeline.length) {
+    el.innerHTML = '<div style="color:var(--gray-500);font-size:12px;margin:auto;">Pas encore de données.</div>';
+    return;
+  }
+  const max = Math.max(...timeline.map(t => (t.clicks || 0) + (t.leads || 0)), 1);
+  el.innerHTML = timeline.map(t => {
+    const c = t.clicks || 0, l = t.leads || 0;
+    const hc = Math.round(c / max * 110);
+    const hl = Math.round(l / max * 110);
+    const d = t.date.slice(8) + '/' + t.date.slice(5, 7);
+    return `<div style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:1px;height:100%;" title="${t.date} — ${c} clics, ${l} leads">
+      <div style="width:70%;background:#00a8e8;height:${hl}px;border-radius:2px 2px 0 0;"></div>
+      <div style="width:70%;background:#0056b3;height:${hc}px;border-radius:${hl?0:'2px 2px 0 0'};"></div>
+      <div style="font-size:8px;color:var(--gray-500);transform:rotate(-45deg);white-space:nowrap;margin-top:2px;">${d}</div>
+    </div>`;
+  }).join('');
 }
 
 // ============================================================
