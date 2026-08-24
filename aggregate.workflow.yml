@@ -1,0 +1,152 @@
+# ============================================================
+# Agrégation des événements de tracking UTM
+# ------------------------------------------------------------
+# Ce workflow lit toutes les Issues portant le label "tracking"
+# (créées par track.html à chaque clic/lead), les agrège et
+# met à jour le fichier data/analytics.json affiché par le
+# dashboard.
+#
+# Il utilise le GITHUB_TOKEN automatique fourni par GitHub
+# Actions : AUCUN token personnel n'est nécessaire ici.
+# ============================================================
+
+name: Agrégation Analytics UTM
+
+on:
+  schedule:
+    # Toutes les heures (à la minute 0)
+    - cron: '0 * * * *'
+  workflow_dispatch: {}   # Permet de lancer manuellement depuis l'onglet Actions
+
+permissions:
+  issues: read
+  contents: write   # Nécessaire pour committer data/analytics.json
+
+jobs:
+  aggregate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Agréger les issues de tracking en analytics.json
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            // --- 1. Récupérer toutes les issues avec le label "tracking" ---
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'all',
+              labels: 'tracking',
+              per_page: 100
+            });
+
+            // --- 2. Parser le body JSON de chaque issue ---
+            const clicks = [];
+            const leads = [];
+
+            for (const issue of issues) {
+              // Les PR sont aussi renvoyées par l'API issues : on les ignore.
+              if (issue.pull_request) continue;
+
+              let data = null;
+              const bodyRaw = issue.body || '';
+              // Le body contient un bloc ```json ... ``` — on l'extrait.
+              const match = bodyRaw.match(/```json\s*([\s\S]*?)```/);
+              const jsonText = match ? match[1] : bodyRaw;
+              try {
+                data = JSON.parse(jsonText.trim());
+              } catch (e) {
+                core.info(`Issue #${issue.number} : body JSON illisible, ignorée.`);
+                continue;
+              }
+
+              const evt = {
+                utm_source: data.utm_source || '',
+                utm_medium: data.utm_medium || '',
+                utm_campaign: data.utm_campaign || '',
+                utm_term: data.utm_term || '',
+                utm_content: data.utm_content || '',
+                to: data.to || '',
+                referrer: data.referrer || '',
+                timestamp: data.timestamp || issue.created_at,
+                issue: issue.number
+              };
+
+              const type = (data.event || 'click').toLowerCase();
+              if (type === 'lead') leads.push(evt);
+              else clicks.push(evt);
+            }
+
+            // --- 3. Fonction d'agrégation par clé ---
+            function countBy(arr, key) {
+              const map = {};
+              for (const e of arr) {
+                const k = e[key] || 'unknown';
+                map[k] = (map[k] || 0) + 1;
+              }
+              return map;
+            }
+
+            // --- 4. Timeline des 30 derniers jours (clics + leads) ---
+            const timeline = {};
+            const today = new Date();
+            for (let i = 29; i >= 0; i--) {
+              const d = new Date(today);
+              d.setUTCDate(d.getUTCDate() - i);
+              const key = d.toISOString().split('T')[0];
+              timeline[key] = { clicks: 0, leads: 0 };
+            }
+            function addToTimeline(arr, field) {
+              for (const e of arr) {
+                const day = (e.timestamp || '').split('T')[0];
+                if (timeline[day]) timeline[day][field]++;
+              }
+            }
+            addToTimeline(clicks, 'clicks');
+            addToTimeline(leads, 'leads');
+
+            const timelineArr = Object.entries(timeline).map(([date, v]) => ({
+              date, clicks: v.clicks, leads: v.leads
+            }));
+
+            // --- 5. Construire l'objet analytics final ---
+            const analytics = {
+              last_updated: new Date().toISOString(),
+              total_clicks: clicks.length,
+              total_leads: leads.length,
+              clicks_by_campaign: countBy(clicks, 'utm_campaign'),
+              clicks_by_source: countBy(clicks, 'utm_source'),
+              clicks_by_medium: countBy(clicks, 'utm_medium'),
+              leads_by_campaign: countBy(leads, 'utm_campaign'),
+              leads_by_source: countBy(leads, 'utm_source'),
+              timeline: timelineArr,
+              // Listes brutes (utiles pour un affichage détaillé éventuel)
+              clicks: clicks,
+              leads: leads
+            };
+
+            // --- 6. Écrire data/analytics.json ---
+            const outDir = path.join(process.env.GITHUB_WORKSPACE, 'data');
+            fs.mkdirSync(outDir, { recursive: true });
+            fs.writeFileSync(
+              path.join(outDir, 'analytics.json'),
+              JSON.stringify(analytics, null, 2)
+            );
+            core.info(`Agrégation terminée : ${clicks.length} clics, ${leads.length} leads.`);
+
+      - name: Committer les changements
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/analytics.json
+          if git diff --staged --quiet; then
+            echo "Aucun changement à committer."
+          else
+            git commit -m "chore: mise à jour analytics.json [skip ci]"
+            git push
+          fi

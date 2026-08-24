@@ -68,6 +68,28 @@ redirection / de confirmation de votre formulaire.
 
 ---
 
+## Étape 3 bis : Activer l'agrégation automatique (workflow GitHub Actions)
+
+> ⚠️ À faire **une seule fois**. Le fichier du workflow n'a pas pu être
+> déposé automatiquement au bon endroit (permission GitHub particulière).
+> Il est fourni à la racine sous le nom **`aggregate.workflow.yml`**.
+
+Pour l'activer, créez le fichier au bon emplacement :
+
+1. Sur GitHub, ouvrez le fichier **`aggregate.workflow.yml`** (racine du dépôt)
+   et **copiez tout son contenu**.
+2. Cliquez sur **Add file** > **Create new file**.
+3. Nommez le fichier exactement : `.github/workflows/aggregate.yml`
+   (GitHub créera automatiquement les dossiers).
+4. **Collez** le contenu copié, puis **Commit changes**.
+5. (Optionnel) Supprimez ensuite `aggregate.workflow.yml` à la racine.
+
+Le workflow apparaîtra dans l'onglet **Actions** et s'exécutera chaque heure.
+Il utilise le `GITHUB_TOKEN` automatique de GitHub Actions — **aucun token
+personnel n'est nécessaire** pour cette étape.
+
+---
+
 ## Étape 4 : Voir les analytics
 
 - Les données sont agrégées **toutes les heures** par le GitHub Action
